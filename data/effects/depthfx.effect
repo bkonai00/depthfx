@@ -13,6 +13,9 @@ uniform int blur_mode;
 uniform float4 blur_tint;
 uniform float card_radius;
 uniform float card_padding;
+uniform float2 focus_center;
+uniform float2 focus_radius;
+uniform float focus_softness;
 
 uniform float shadow_enabled;
 uniform float2 shadow_offset_uv;
@@ -134,6 +137,21 @@ float4 PSComposite(VertData v_in) : TARGET
 			float c_a = card_mask * saturate(base_a + 0.25 + rim * 0.2);
 			float4 card_pm = float4(card_rgb * c_a, c_a);
 			col = card_pm + col * (1.0 - card_pm.a);
+		}
+	} else if (blur_mode == 3) {
+		if (fg.a > 0.001) {
+			float2 px = uv * out_size;
+			float2 src_uv = (px - pad_px) / max(src_size, float2(1.0, 1.0));
+			float2 norm_d = (src_uv - focus_center) / max(focus_radius, float2(0.01, 0.01));
+			float ellip = length(norm_d);
+			float s = max(focus_softness, 0.02);
+			float bg_w = smoothstep(max(1.0 - s * 0.5, 0.0), 1.0 + s * 0.5, ellip);
+
+			float4 blurred = blur_tex.Sample(textureSampler, uv);
+			float3 blur_unpm = (blurred.a > 0.001) ? (blurred.rgb / blurred.a) : (fg.rgb / fg.a);
+			blur_unpm = lerp(blur_unpm, blur_tint.rgb, blur_tint.a);
+			float4 bg_sample = float4(blur_unpm * fg.a, fg.a);
+			fg = lerp(fg, bg_sample, bg_w);
 		}
 	}
 

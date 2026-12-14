@@ -34,6 +34,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #define SETTING_BLUR_MODE "blur_mode"
 #define SETTING_BLUR_RADIUS "blur_radius"
 #define SETTING_BLUR_TINT "blur_tint"
+#define SETTING_FOCUS_X "focus_x"
+#define SETTING_FOCUS_Y "focus_y"
+#define SETTING_FOCUS_W "focus_w"
+#define SETTING_FOCUS_H "focus_h"
+#define SETTING_FOCUS_SOFTNESS "focus_softness"
 #define SETTING_CARD_RADIUS "card_radius"
 #define SETTING_CARD_PADDING "card_padding"
 
@@ -62,6 +67,7 @@ enum depthfx_blur_mode {
 	BLUR_MODE_NONE = 0,
 	BLUR_MODE_FULL = 1,
 	BLUR_MODE_FROSTED_CARD = 2,
+	BLUR_MODE_RADIAL_BG = 3,
 };
 
 enum depthfx_glow_mode {
@@ -99,6 +105,9 @@ struct depthfx_filter {
 	gs_eparam_t *param_blur_tint;
 	gs_eparam_t *param_card_radius;
 	gs_eparam_t *param_card_padding;
+	gs_eparam_t *param_focus_center;
+	gs_eparam_t *param_focus_radius;
+	gs_eparam_t *param_focus_softness;
 	gs_eparam_t *param_shadow_enabled;
 	gs_eparam_t *param_shadow_offset_uv;
 	gs_eparam_t *param_shadow_spread;
@@ -125,6 +134,11 @@ struct depthfx_filter {
 	int blur_mode;
 	float blur_radius;
 	struct vec4 blur_tint;
+	float focus_x;
+	float focus_y;
+	float focus_w;
+	float focus_h;
+	float focus_softness;
 	float card_radius;
 	float card_padding;
 
@@ -219,6 +233,9 @@ static void cache_effect_params(struct depthfx_filter *filter)
 		filter->param_blur_tint = gs_effect_get_param_by_name(ef, "blur_tint");
 		filter->param_card_radius = gs_effect_get_param_by_name(ef, "card_radius");
 		filter->param_card_padding = gs_effect_get_param_by_name(ef, "card_padding");
+		filter->param_focus_center = gs_effect_get_param_by_name(ef, "focus_center");
+		filter->param_focus_radius = gs_effect_get_param_by_name(ef, "focus_radius");
+		filter->param_focus_softness = gs_effect_get_param_by_name(ef, "focus_softness");
 		filter->param_shadow_enabled = gs_effect_get_param_by_name(ef, "shadow_enabled");
 		filter->param_shadow_offset_uv = gs_effect_get_param_by_name(ef, "shadow_offset_uv");
 		filter->param_shadow_spread = gs_effect_get_param_by_name(ef, "shadow_spread");
@@ -281,6 +298,11 @@ static void depthfx_update(void *data, obs_data_t *settings)
 	filter->blur_mode = (int)obs_data_get_int(settings, SETTING_BLUR_MODE);
 	filter->blur_radius = (float)obs_data_get_double(settings, SETTING_BLUR_RADIUS);
 	vec4_from_rgba(&filter->blur_tint, (uint32_t)obs_data_get_int(settings, SETTING_BLUR_TINT));
+	filter->focus_x = (float)obs_data_get_double(settings, SETTING_FOCUS_X) * 0.01f;
+	filter->focus_y = (float)obs_data_get_double(settings, SETTING_FOCUS_Y) * 0.01f;
+	filter->focus_w = (float)obs_data_get_double(settings, SETTING_FOCUS_W) * 0.01f;
+	filter->focus_h = (float)obs_data_get_double(settings, SETTING_FOCUS_H) * 0.01f;
+	filter->focus_softness = (float)obs_data_get_double(settings, SETTING_FOCUS_SOFTNESS) * 0.01f;
 	filter->card_radius = (float)obs_data_get_double(settings, SETTING_CARD_RADIUS);
 	filter->card_padding = (float)obs_data_get_double(settings, SETTING_CARD_PADDING);
 
@@ -371,7 +393,12 @@ static void depthfx_defaults(obs_data_t *settings)
 
 	obs_data_set_default_int(settings, SETTING_BLUR_MODE, BLUR_MODE_NONE);
 	obs_data_set_default_double(settings, SETTING_BLUR_RADIUS, 18.0);
-	obs_data_set_default_int(settings, SETTING_BLUR_TINT, 0x88442214);
+	obs_data_set_default_int(settings, SETTING_BLUR_TINT, 0x00000000);
+	obs_data_set_default_double(settings, SETTING_FOCUS_X, 50.0);
+	obs_data_set_default_double(settings, SETTING_FOCUS_Y, 45.0);
+	obs_data_set_default_double(settings, SETTING_FOCUS_W, 32.0);
+	obs_data_set_default_double(settings, SETTING_FOCUS_H, 42.0);
+	obs_data_set_default_double(settings, SETTING_FOCUS_SOFTNESS, 30.0);
 	obs_data_set_default_double(settings, SETTING_CARD_RADIUS, 24.0);
 	obs_data_set_default_double(settings, SETTING_CARD_PADDING, 14.0);
 
@@ -399,10 +426,16 @@ static bool prop_blur_changed(obs_properties_t *props, obs_property_t *p, obs_da
 	UNUSED_PARAMETER(p);
 	const int mode = (int)obs_data_get_int(settings, SETTING_BLUR_MODE);
 	const bool active = (mode != BLUR_MODE_NONE);
+	const bool is_radial = (mode == BLUR_MODE_RADIAL_BG);
 	const bool is_card = (mode == BLUR_MODE_FROSTED_CARD);
 
 	obs_property_set_visible(obs_properties_get(props, SETTING_BLUR_RADIUS), active);
 	obs_property_set_visible(obs_properties_get(props, SETTING_BLUR_TINT), active);
+	obs_property_set_visible(obs_properties_get(props, SETTING_FOCUS_X), is_radial);
+	obs_property_set_visible(obs_properties_get(props, SETTING_FOCUS_Y), is_radial);
+	obs_property_set_visible(obs_properties_get(props, SETTING_FOCUS_W), is_radial);
+	obs_property_set_visible(obs_properties_get(props, SETTING_FOCUS_H), is_radial);
+	obs_property_set_visible(obs_properties_get(props, SETTING_FOCUS_SOFTNESS), is_radial);
 	obs_property_set_visible(obs_properties_get(props, SETTING_CARD_RADIUS), is_card);
 	obs_property_set_visible(obs_properties_get(props, SETTING_CARD_PADDING), is_card);
 	return true;
@@ -483,11 +516,18 @@ static obs_properties_t *depthfx_properties(void *data)
 	obs_property_t *p_bl_mode = obs_properties_add_list(g_blur, SETTING_BLUR_MODE, obs_module_text("BlurMode"),
 							  OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
 	obs_property_list_add_int(p_bl_mode, obs_module_text("BlurMode.None"), BLUR_MODE_NONE);
+	obs_property_list_add_int(p_bl_mode, obs_module_text("BlurMode.RadialBg"), BLUR_MODE_RADIAL_BG);
 	obs_property_list_add_int(p_bl_mode, obs_module_text("BlurMode.Full"), BLUR_MODE_FULL);
 	obs_property_list_add_int(p_bl_mode, obs_module_text("BlurMode.FrostedCard"), BLUR_MODE_FROSTED_CARD);
 	obs_property_set_modified_callback(p_bl_mode, prop_blur_changed);
 	obs_properties_add_float_slider(g_blur, SETTING_BLUR_RADIUS, obs_module_text("BlurRadius"), 0.0, 64.0, 0.5);
 	obs_properties_add_color_alpha(g_blur, SETTING_BLUR_TINT, obs_module_text("BlurTint"));
+	obs_properties_add_float_slider(g_blur, SETTING_FOCUS_X, obs_module_text("FocusX"), 0.0, 100.0, 0.5);
+	obs_properties_add_float_slider(g_blur, SETTING_FOCUS_Y, obs_module_text("FocusY"), 0.0, 100.0, 0.5);
+	obs_properties_add_float_slider(g_blur, SETTING_FOCUS_W, obs_module_text("FocusWidth"), 5.0, 100.0, 0.5);
+	obs_properties_add_float_slider(g_blur, SETTING_FOCUS_H, obs_module_text("FocusHeight"), 5.0, 100.0, 0.5);
+	obs_properties_add_float_slider(g_blur, SETTING_FOCUS_SOFTNESS, obs_module_text("FocusSoftness"), 2.0, 100.0,
+					1.0);
 	obs_properties_add_float_slider(g_blur, SETTING_CARD_RADIUS, obs_module_text("CardRadius"), 0.0, 200.0, 1.0);
 	obs_properties_add_float_slider(g_blur, SETTING_CARD_PADDING, obs_module_text("CardPadding"), 0.0, 80.0, 1.0);
 	obs_properties_add_group(props, "group_blur", obs_module_text("GroupBlur"), OBS_GROUP_NORMAL, g_blur);
@@ -799,10 +839,16 @@ static void depthfx_render(void *data, gs_effect_t *effect)
 	gs_effect_set_vec2(filter->param_src_size, &src_size_v);
 	gs_effect_set_vec2(filter->param_pad_px, &pad_v);
 
+	struct vec2 focus_c = {filter->focus_x, filter->focus_y};
+	struct vec2 focus_r = {filter->focus_w, filter->focus_h};
+
 	gs_effect_set_int(filter->param_blur_mode, filter->blur_mode);
 	gs_effect_set_vec4(filter->param_blur_tint, &filter->blur_tint);
 	gs_effect_set_float(filter->param_card_radius, filter->card_radius);
 	gs_effect_set_float(filter->param_card_padding, filter->card_padding);
+	gs_effect_set_vec2(filter->param_focus_center, &focus_c);
+	gs_effect_set_vec2(filter->param_focus_radius, &focus_r);
+	gs_effect_set_float(filter->param_focus_softness, filter->focus_softness);
 
 	gs_effect_set_float(filter->param_shadow_enabled, need_shadow ? 1.0f : 0.0f);
 	gs_effect_set_vec2(filter->param_shadow_offset_uv, &sh_off_uv);
