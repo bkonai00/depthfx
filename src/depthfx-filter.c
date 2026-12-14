@@ -1,5 +1,5 @@
 /*
-DepthFX: GPU Blur, Neon Glow & Drop Shadow for OBS Studio
+XD DepthFX: GPU Blur, Neon Glow & Drop Shadow for OBS Studio
 Copyright (C) 2026 bkonai00
 
 This program is free software; you can redistribute it and/or modify
@@ -73,13 +73,25 @@ enum depthfx_glow_mode {
 struct depthfx_filter {
 	obs_source_t *context;
 
+	/* Pad effect */
+	gs_effect_t *effect_pad;
+	gs_eparam_t *pad_image;
+	gs_eparam_t *pad_out_size;
+	gs_eparam_t *pad_src_size;
+	gs_eparam_t *pad_px_param;
+
+	/* Kawase blur effect */
+	gs_effect_t *effect_kawase;
+	gs_eparam_t *kawase_image;
+	gs_eparam_t *kawase_texel_size;
+	gs_eparam_t *kawase_offset_param;
+
+	/* Composite effect */
 	gs_effect_t *effect;
 	gs_eparam_t *param_image;
 	gs_eparam_t *param_blur_tex;
 	gs_eparam_t *param_shadow_tex;
 	gs_eparam_t *param_glow_tex;
-	gs_eparam_t *param_texel_size;
-	gs_eparam_t *param_kawase_offset;
 	gs_eparam_t *param_out_size;
 	gs_eparam_t *param_src_size;
 	gs_eparam_t *param_pad_px;
@@ -181,35 +193,45 @@ static gs_texrender_t *ensure_texrender(gs_texrender_t **slot, enum gs_color_for
 
 static void cache_effect_params(struct depthfx_filter *filter)
 {
-	gs_effect_t *ef = filter->effect;
-	if (!ef)
-		return;
+	if (filter->effect_pad) {
+		filter->pad_image = gs_effect_get_param_by_name(filter->effect_pad, "image");
+		filter->pad_out_size = gs_effect_get_param_by_name(filter->effect_pad, "out_size");
+		filter->pad_src_size = gs_effect_get_param_by_name(filter->effect_pad, "src_size");
+		filter->pad_px_param = gs_effect_get_param_by_name(filter->effect_pad, "pad_px");
+	}
 
-	filter->param_image = gs_effect_get_param_by_name(ef, "image");
-	filter->param_blur_tex = gs_effect_get_param_by_name(ef, "blur_tex");
-	filter->param_shadow_tex = gs_effect_get_param_by_name(ef, "shadow_tex");
-	filter->param_glow_tex = gs_effect_get_param_by_name(ef, "glow_tex");
-	filter->param_texel_size = gs_effect_get_param_by_name(ef, "texel_size");
-	filter->param_kawase_offset = gs_effect_get_param_by_name(ef, "kawase_offset");
-	filter->param_out_size = gs_effect_get_param_by_name(ef, "out_size");
-	filter->param_src_size = gs_effect_get_param_by_name(ef, "src_size");
-	filter->param_pad_px = gs_effect_get_param_by_name(ef, "pad_px");
-	filter->param_blur_mode = gs_effect_get_param_by_name(ef, "blur_mode");
-	filter->param_blur_tint = gs_effect_get_param_by_name(ef, "blur_tint");
-	filter->param_card_radius = gs_effect_get_param_by_name(ef, "card_radius");
-	filter->param_card_padding = gs_effect_get_param_by_name(ef, "card_padding");
-	filter->param_shadow_enabled = gs_effect_get_param_by_name(ef, "shadow_enabled");
-	filter->param_shadow_offset_uv = gs_effect_get_param_by_name(ef, "shadow_offset_uv");
-	filter->param_shadow_spread = gs_effect_get_param_by_name(ef, "shadow_spread");
-	filter->param_shadow_opacity = gs_effect_get_param_by_name(ef, "shadow_opacity");
-	filter->param_shadow_color = gs_effect_get_param_by_name(ef, "shadow_color");
-	filter->param_glow_enabled = gs_effect_get_param_by_name(ef, "glow_enabled");
-	filter->param_glow_mode = gs_effect_get_param_by_name(ef, "glow_mode");
-	filter->param_glow_intensity = gs_effect_get_param_by_name(ef, "glow_intensity");
-	filter->param_glow_color_a = gs_effect_get_param_by_name(ef, "glow_color_a");
-	filter->param_glow_color_b = gs_effect_get_param_by_name(ef, "glow_color_b");
-	filter->param_anim_time = gs_effect_get_param_by_name(ef, "anim_time");
-	filter->param_fg_opacity = gs_effect_get_param_by_name(ef, "fg_opacity");
+	if (filter->effect_kawase) {
+		filter->kawase_image = gs_effect_get_param_by_name(filter->effect_kawase, "image");
+		filter->kawase_texel_size = gs_effect_get_param_by_name(filter->effect_kawase, "texel_size");
+		filter->kawase_offset_param = gs_effect_get_param_by_name(filter->effect_kawase, "kawase_offset");
+	}
+
+	gs_effect_t *ef = filter->effect;
+	if (ef) {
+		filter->param_image = gs_effect_get_param_by_name(ef, "image");
+		filter->param_blur_tex = gs_effect_get_param_by_name(ef, "blur_tex");
+		filter->param_shadow_tex = gs_effect_get_param_by_name(ef, "shadow_tex");
+		filter->param_glow_tex = gs_effect_get_param_by_name(ef, "glow_tex");
+		filter->param_out_size = gs_effect_get_param_by_name(ef, "out_size");
+		filter->param_src_size = gs_effect_get_param_by_name(ef, "src_size");
+		filter->param_pad_px = gs_effect_get_param_by_name(ef, "pad_px");
+		filter->param_blur_mode = gs_effect_get_param_by_name(ef, "blur_mode");
+		filter->param_blur_tint = gs_effect_get_param_by_name(ef, "blur_tint");
+		filter->param_card_radius = gs_effect_get_param_by_name(ef, "card_radius");
+		filter->param_card_padding = gs_effect_get_param_by_name(ef, "card_padding");
+		filter->param_shadow_enabled = gs_effect_get_param_by_name(ef, "shadow_enabled");
+		filter->param_shadow_offset_uv = gs_effect_get_param_by_name(ef, "shadow_offset_uv");
+		filter->param_shadow_spread = gs_effect_get_param_by_name(ef, "shadow_spread");
+		filter->param_shadow_opacity = gs_effect_get_param_by_name(ef, "shadow_opacity");
+		filter->param_shadow_color = gs_effect_get_param_by_name(ef, "shadow_color");
+		filter->param_glow_enabled = gs_effect_get_param_by_name(ef, "glow_enabled");
+		filter->param_glow_mode = gs_effect_get_param_by_name(ef, "glow_mode");
+		filter->param_glow_intensity = gs_effect_get_param_by_name(ef, "glow_intensity");
+		filter->param_glow_color_a = gs_effect_get_param_by_name(ef, "glow_color_a");
+		filter->param_glow_color_b = gs_effect_get_param_by_name(ef, "glow_color_b");
+		filter->param_anim_time = gs_effect_get_param_by_name(ef, "anim_time");
+		filter->param_fg_opacity = gs_effect_get_param_by_name(ef, "fg_opacity");
+	}
 }
 
 static uint32_t compute_pad_px(const struct depthfx_filter *filter)
@@ -287,14 +309,30 @@ static void *depthfx_create(obs_data_t *settings, obs_source_t *source)
 	filter->context = source;
 	filter->active_format = GS_RGBA;
 
+	char *pad_path = obs_module_file("effects/depthfx_pad.effect");
+	char *kawase_path = obs_module_file("effects/depthfx_kawase.effect");
 	char *effect_path = obs_module_file("effects/depthfx.effect");
+
 	obs_enter_graphics();
+	filter->effect_pad = gs_effect_create_from_file(pad_path, NULL);
+	filter->effect_kawase = gs_effect_create_from_file(kawase_path, NULL);
 	filter->effect = gs_effect_create_from_file(effect_path, NULL);
 	obs_leave_graphics();
+
+	bfree(pad_path);
+	bfree(kawase_path);
 	bfree(effect_path);
 
-	if (!filter->effect) {
-		obs_log(LOG_ERROR, "Failed to load effects/depthfx.effect");
+	if (!filter->effect_pad || !filter->effect_kawase || !filter->effect) {
+		obs_log(LOG_ERROR, "Failed to load one or more XD DepthFX .effect shaders");
+		obs_enter_graphics();
+		if (filter->effect_pad)
+			gs_effect_destroy(filter->effect_pad);
+		if (filter->effect_kawase)
+			gs_effect_destroy(filter->effect_kawase);
+		if (filter->effect)
+			gs_effect_destroy(filter->effect);
+		obs_leave_graphics();
 		bfree(filter);
 		return NULL;
 	}
@@ -310,6 +348,14 @@ static void depthfx_destroy(void *data)
 
 	obs_enter_graphics();
 	destroy_texrenders(filter);
+	if (filter->effect_pad) {
+		gs_effect_destroy(filter->effect_pad);
+		filter->effect_pad = NULL;
+	}
+	if (filter->effect_kawase) {
+		gs_effect_destroy(filter->effect_kawase);
+		filter->effect_kawase = NULL;
+	}
 	if (filter->effect) {
 		gs_effect_destroy(filter->effect);
 		filter->effect = NULL;
@@ -325,7 +371,7 @@ static void depthfx_defaults(obs_data_t *settings)
 
 	obs_data_set_default_int(settings, SETTING_BLUR_MODE, BLUR_MODE_NONE);
 	obs_data_set_default_double(settings, SETTING_BLUR_RADIUS, 18.0);
-	obs_data_set_default_int(settings, SETTING_BLUR_TINT, 0x7018120A);
+	obs_data_set_default_int(settings, SETTING_BLUR_TINT, 0x88442214);
 	obs_data_set_default_double(settings, SETTING_CARD_RADIUS, 24.0);
 	obs_data_set_default_double(settings, SETTING_CARD_PADDING, 14.0);
 
@@ -483,10 +529,11 @@ static void depthfx_tick(void *data, float seconds)
 	}
 }
 
-static bool draw_fullscreen_pass(struct depthfx_filter *filter, gs_texrender_t *dest, uint32_t w, uint32_t h,
-				 gs_texture_t *input, const char *tech_name)
+static bool draw_pad_pass(struct depthfx_filter *filter, gs_texrender_t *dest, uint32_t w, uint32_t h,
+			  gs_texture_t *input, const struct vec2 *out_size, const struct vec2 *src_size,
+			  const struct vec2 *pad_px, const char *tech_name)
 {
-	if (!dest || !input || w == 0 || h == 0)
+	if (!dest || !input || !filter->effect_pad || w == 0 || h == 0)
 		return false;
 
 	gs_texrender_reset(dest);
@@ -500,11 +547,44 @@ static bool draw_fullscreen_pass(struct depthfx_filter *filter, gs_texrender_t *
 	gs_blend_state_push();
 	gs_enable_blending(false);
 
-	if (filter->param_image)
-		gs_effect_set_texture(filter->param_image, input);
+	gs_effect_set_texture(filter->pad_image, input);
+	gs_effect_set_vec2(filter->pad_out_size, out_size);
+	gs_effect_set_vec2(filter->pad_src_size, src_size);
+	gs_effect_set_vec2(filter->pad_px_param, pad_px);
 
-	while (gs_effect_loop(filter->effect, tech_name)) {
+	while (gs_effect_loop(filter->effect_pad, tech_name)) {
 		gs_draw_sprite(input, 0, w, h);
+	}
+
+	gs_blend_state_pop();
+	gs_texrender_end(dest);
+	return true;
+}
+
+static bool draw_kawase_pass(struct depthfx_filter *filter, gs_texrender_t *dest, uint32_t dst_w, uint32_t dst_h,
+			     gs_texture_t *input, uint32_t in_w, uint32_t in_h, float offset, const char *tech_name)
+{
+	if (!dest || !input || !filter->effect_kawase || dst_w == 0 || dst_h == 0 || in_w == 0 || in_h == 0)
+		return false;
+
+	gs_texrender_reset(dest);
+	if (!gs_texrender_begin(dest, dst_w, dst_h))
+		return false;
+
+	struct vec4 clear_color = {0};
+	gs_clear(GS_CLEAR_COLOR, &clear_color, 0.0f, 0);
+	gs_ortho(0.0f, (float)dst_w, 0.0f, (float)dst_h, -100.0f, 100.0f);
+
+	gs_blend_state_push();
+	gs_enable_blending(false);
+
+	struct vec2 ts = {1.0f / (float)in_w, 1.0f / (float)in_h};
+	gs_effect_set_texture(filter->kawase_image, input);
+	gs_effect_set_vec2(filter->kawase_texel_size, &ts);
+	gs_effect_set_float(filter->kawase_offset_param, offset);
+
+	while (gs_effect_loop(filter->effect_kawase, tech_name)) {
+		gs_draw_sprite(input, 0, dst_w, dst_h);
 	}
 
 	gs_blend_state_pop();
@@ -520,12 +600,7 @@ static gs_texture_t *run_kawase_blur(struct depthfx_filter *filter, gs_texture_t
 		return NULL;
 
 	if (radius_px <= 0.25f) {
-		if (filter->param_kawase_offset)
-			gs_effect_set_float(filter->param_kawase_offset, 0.0f);
-		struct vec2 ts = {1.0f / (float)base_w, 1.0f / (float)base_h};
-		if (filter->param_texel_size)
-			gs_effect_set_vec2(filter->param_texel_size, &ts);
-		if (draw_fullscreen_pass(filter, dest, dest_w, dest_h, input, "KawaseDown"))
+		if (draw_kawase_pass(filter, dest, dest_w, dest_h, input, base_w, base_h, 0.0f, "KawaseDown"))
 			return gs_texrender_get_texture(dest);
 		return input;
 	}
@@ -546,9 +621,6 @@ static gs_texture_t *run_kawase_blur(struct depthfx_filter *filter, gs_texture_t
 	if (offset < 0.25f)
 		offset = 0.25f;
 
-	if (filter->param_kawase_offset)
-		gs_effect_set_float(filter->param_kawase_offset, offset);
-
 	uint32_t pyr_w[PYR_LEVELS];
 	uint32_t pyr_h[PYR_LEVELS];
 	gs_texture_t *cur_tex = input;
@@ -560,11 +632,7 @@ static gs_texture_t *run_kawase_blur(struct depthfx_filter *filter, gs_texture_t
 		pyr_h[i] = (cur_h > 2) ? (cur_h / 2) : 1;
 
 		gs_texrender_t *mip = ensure_texrender(&filter->tex_pyr[i], fmt);
-		struct vec2 ts = {1.0f / (float)cur_w, 1.0f / (float)cur_h};
-		if (filter->param_texel_size)
-			gs_effect_set_vec2(filter->param_texel_size, &ts);
-
-		if (!draw_fullscreen_pass(filter, mip, pyr_w[i], pyr_h[i], cur_tex, "KawaseDown"))
+		if (!draw_kawase_pass(filter, mip, pyr_w[i], pyr_h[i], cur_tex, cur_w, cur_h, offset, "KawaseDown"))
 			return cur_tex;
 
 		cur_tex = gs_texrender_get_texture(mip);
@@ -574,11 +642,7 @@ static gs_texture_t *run_kawase_blur(struct depthfx_filter *filter, gs_texture_t
 
 	for (int i = steps - 2; i >= 0; i--) {
 		gs_texrender_t *mip = filter->tex_pyr[i];
-		struct vec2 ts = {1.0f / (float)cur_w, 1.0f / (float)cur_h};
-		if (filter->param_texel_size)
-			gs_effect_set_vec2(filter->param_texel_size, &ts);
-
-		if (!draw_fullscreen_pass(filter, mip, pyr_w[i], pyr_h[i], cur_tex, "KawaseUp"))
+		if (!draw_kawase_pass(filter, mip, pyr_w[i], pyr_h[i], cur_tex, cur_w, cur_h, offset, "KawaseUp"))
 			return cur_tex;
 
 		cur_tex = gs_texrender_get_texture(mip);
@@ -586,10 +650,7 @@ static gs_texture_t *run_kawase_blur(struct depthfx_filter *filter, gs_texture_t
 		cur_h = pyr_h[i];
 	}
 
-	struct vec2 final_ts = {1.0f / (float)cur_w, 1.0f / (float)cur_h};
-	if (filter->param_texel_size)
-		gs_effect_set_vec2(filter->param_texel_size, &final_ts);
-	if (!draw_fullscreen_pass(filter, dest, dest_w, dest_h, cur_tex, "KawaseUp"))
+	if (!draw_kawase_pass(filter, dest, dest_w, dest_h, cur_tex, cur_w, cur_h, offset, "KawaseUp"))
 		return cur_tex;
 
 	return gs_texrender_get_texture(dest);
@@ -602,7 +663,7 @@ static void depthfx_render(void *data, gs_effect_t *effect)
 	struct depthfx_filter *filter = data;
 	obs_source_t *target = obs_filter_get_target(filter->context);
 
-	if (!target || !filter->effect) {
+	if (!target || !filter->effect || !filter->effect_pad || !filter->effect_kawase) {
 		obs_source_skip_video_filter(filter->context);
 		return;
 	}
@@ -676,13 +737,6 @@ static void depthfx_render(void *data, gs_effect_t *effect)
 	struct vec2 src_size_v = {(float)src_w, (float)src_h};
 	struct vec2 pad_v = {(float)pad, (float)pad};
 
-	if (filter->param_out_size)
-		gs_effect_set_vec2(filter->param_out_size, &out_size_v);
-	if (filter->param_src_size)
-		gs_effect_set_vec2(filter->param_src_size, &src_size_v);
-	if (filter->param_pad_px)
-		gs_effect_set_vec2(filter->param_pad_px, &pad_v);
-
 	gs_texture_t *blur_tex = src_tex;
 	gs_texture_t *shadow_tex = src_tex;
 	gs_texture_t *glow_tex = src_tex;
@@ -691,7 +745,8 @@ static void depthfx_render(void *data, gs_effect_t *effect)
 	if (filter->blur_mode != BLUR_MODE_NONE) {
 		gs_texrender_t *pad_tr = ensure_texrender(&filter->tex_pad, fmt);
 		gs_texrender_t *blur_out_tr = ensure_texrender(&filter->tex_blur_out, fmt);
-		if (draw_fullscreen_pass(filter, pad_tr, out_w, out_h, src_tex, "PadSource")) {
+		if (draw_pad_pass(filter, pad_tr, out_w, out_h, src_tex, &out_size_v, &src_size_v, &pad_v,
+				  "PadSource")) {
 			gs_texture_t *padded = gs_texrender_get_texture(pad_tr);
 			blur_tex = run_kawase_blur(filter, padded, out_w, out_h, filter->blur_radius, blur_out_tr,
 						   out_w, out_h, fmt);
@@ -704,7 +759,8 @@ static void depthfx_render(void *data, gs_effect_t *effect)
 
 	if (need_shadow || need_glow) {
 		gs_texrender_t *pad_alpha_tr = ensure_texrender(&filter->tex_pad, fmt);
-		if (draw_fullscreen_pass(filter, pad_alpha_tr, half_w, half_h, src_tex, "PadAlpha")) {
+		if (draw_pad_pass(filter, pad_alpha_tr, half_w, half_h, src_tex, &out_size_v, &src_size_v, &pad_v,
+				  "PadAlpha")) {
 			gs_texture_t *alpha_base = gs_texrender_get_texture(pad_alpha_tr);
 
 			if (need_shadow) {
@@ -725,63 +781,48 @@ static void depthfx_render(void *data, gs_effect_t *effect)
 	gs_viewport_pop();
 
 	/* 4. Final Composite onto active OBS target */
+	if (!blur_tex)
+		blur_tex = src_tex;
+	if (!shadow_tex)
+		shadow_tex = src_tex;
+	if (!glow_tex)
+		glow_tex = src_tex;
+
 	struct vec2 sh_off_uv = {filter->shadow_offset_x / (float)out_w, filter->shadow_offset_y / (float)out_h};
 
-	if (filter->param_out_size)
-		gs_effect_set_vec2(filter->param_out_size, &out_size_v);
-	if (filter->param_src_size)
-		gs_effect_set_vec2(filter->param_src_size, &src_size_v);
-	if (filter->param_pad_px)
-		gs_effect_set_vec2(filter->param_pad_px, &pad_v);
-	if (filter->param_image)
-		gs_effect_set_texture(filter->param_image, src_tex);
-	if (filter->param_blur_tex)
-		gs_effect_set_texture(filter->param_blur_tex, blur_tex);
-	if (filter->param_shadow_tex)
-		gs_effect_set_texture(filter->param_shadow_tex, shadow_tex);
-	if (filter->param_glow_tex)
-		gs_effect_set_texture(filter->param_glow_tex, glow_tex);
+	gs_effect_set_texture(filter->param_image, src_tex);
+	gs_effect_set_texture(filter->param_blur_tex, blur_tex);
+	gs_effect_set_texture(filter->param_shadow_tex, shadow_tex);
+	gs_effect_set_texture(filter->param_glow_tex, glow_tex);
 
-	if (filter->param_blur_mode)
-		gs_effect_set_int(filter->param_blur_mode, filter->blur_mode);
-	if (filter->param_blur_tint)
-		gs_effect_set_vec4(filter->param_blur_tint, &filter->blur_tint);
-	if (filter->param_card_radius)
-		gs_effect_set_float(filter->param_card_radius, filter->card_radius);
-	if (filter->param_card_padding)
-		gs_effect_set_float(filter->param_card_padding, filter->card_padding);
+	gs_effect_set_vec2(filter->param_out_size, &out_size_v);
+	gs_effect_set_vec2(filter->param_src_size, &src_size_v);
+	gs_effect_set_vec2(filter->param_pad_px, &pad_v);
 
-	if (filter->param_shadow_enabled)
-		gs_effect_set_float(filter->param_shadow_enabled, need_shadow ? 1.0f : 0.0f);
-	if (filter->param_shadow_offset_uv)
-		gs_effect_set_vec2(filter->param_shadow_offset_uv, &sh_off_uv);
-	if (filter->param_shadow_spread)
-		gs_effect_set_float(filter->param_shadow_spread, filter->shadow_spread);
-	if (filter->param_shadow_opacity)
-		gs_effect_set_float(filter->param_shadow_opacity, filter->shadow_opacity);
-	if (filter->param_shadow_color)
-		gs_effect_set_vec4(filter->param_shadow_color, &filter->shadow_color);
+	gs_effect_set_int(filter->param_blur_mode, filter->blur_mode);
+	gs_effect_set_vec4(filter->param_blur_tint, &filter->blur_tint);
+	gs_effect_set_float(filter->param_card_radius, filter->card_radius);
+	gs_effect_set_float(filter->param_card_padding, filter->card_padding);
 
-	if (filter->param_glow_enabled)
-		gs_effect_set_float(filter->param_glow_enabled, need_glow ? 1.0f : 0.0f);
-	if (filter->param_glow_mode)
-		gs_effect_set_int(filter->param_glow_mode, filter->glow_mode);
-	if (filter->param_glow_intensity)
-		gs_effect_set_float(filter->param_glow_intensity, filter->glow_intensity);
-	if (filter->param_glow_color_a)
-		gs_effect_set_vec4(filter->param_glow_color_a, &filter->glow_color_a);
-	if (filter->param_glow_color_b)
-		gs_effect_set_vec4(filter->param_glow_color_b, &filter->glow_color_b);
-	if (filter->param_anim_time)
-		gs_effect_set_float(filter->param_anim_time, filter->anim_phase);
+	gs_effect_set_float(filter->param_shadow_enabled, need_shadow ? 1.0f : 0.0f);
+	gs_effect_set_vec2(filter->param_shadow_offset_uv, &sh_off_uv);
+	gs_effect_set_float(filter->param_shadow_spread, filter->shadow_spread);
+	gs_effect_set_float(filter->param_shadow_opacity, filter->shadow_opacity);
+	gs_effect_set_vec4(filter->param_shadow_color, &filter->shadow_color);
 
-	if (filter->param_fg_opacity)
-		gs_effect_set_float(filter->param_fg_opacity, filter->fg_opacity);
+	gs_effect_set_float(filter->param_glow_enabled, need_glow ? 1.0f : 0.0f);
+	gs_effect_set_int(filter->param_glow_mode, filter->glow_mode);
+	gs_effect_set_float(filter->param_glow_intensity, filter->glow_intensity);
+	gs_effect_set_vec4(filter->param_glow_color_a, &filter->glow_color_a);
+	gs_effect_set_vec4(filter->param_glow_color_b, &filter->glow_color_b);
+	gs_effect_set_float(filter->param_anim_time, filter->anim_phase);
+
+	gs_effect_set_float(filter->param_fg_opacity, filter->fg_opacity);
 
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
 
-	while (gs_effect_loop(filter->effect, "Composite")) {
+	while (gs_effect_loop(filter->effect, "Draw")) {
 		gs_draw_sprite(src_tex, 0, out_w, out_h);
 	}
 

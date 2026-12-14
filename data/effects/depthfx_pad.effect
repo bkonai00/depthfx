@@ -1,0 +1,59 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+
+uniform float2 out_size;
+uniform float2 src_size;
+uniform float2 pad_px;
+
+sampler_state textureSampler {
+	Filter    = Linear;
+	AddressU  = Clamp;
+	AddressV  = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData v_out;
+	v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	v_out.uv  = v_in.uv;
+	return v_out;
+}
+
+float4 sample_padded_src(float2 uv)
+{
+	float2 px = uv * out_size;
+	float2 src_uv = (px - pad_px) / src_size;
+	if (src_uv.x < 0.0 || src_uv.x > 1.0 || src_uv.y < 0.0 || src_uv.y > 1.0)
+		return float4(0.0, 0.0, 0.0, 0.0);
+	return image.Sample(textureSampler, src_uv);
+}
+
+float4 PSPadSource(VertData v_in) : TARGET
+{
+	return sample_padded_src(v_in.uv);
+}
+
+float4 PSPadAlpha(VertData v_in) : TARGET
+{
+	float a = sample_padded_src(v_in.uv).a;
+	return float4(a, a, a, a);
+}
+
+technique PadSource {
+	pass {
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSPadSource(v_in);
+	}
+}
+
+technique PadAlpha {
+	pass {
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSPadAlpha(v_in);
+	}
+}

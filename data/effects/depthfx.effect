@@ -5,9 +5,6 @@ uniform texture2d blur_tex;
 uniform texture2d shadow_tex;
 uniform texture2d glow_tex;
 
-uniform float2 texel_size;
-uniform float kawase_offset;
-
 uniform float2 out_size;
 uniform float2 src_size;
 uniform float2 pad_px;
@@ -73,42 +70,6 @@ float3 hsv_to_rgb(float h, float s, float v)
 	return v * lerp(K.xxx, clamp(p - K.xxx, 0.0, 1.0), s);
 }
 
-float4 PSPadSource(VertData v_in) : TARGET
-{
-	return sample_padded_src(v_in.uv);
-}
-
-float4 PSPadAlpha(VertData v_in) : TARGET
-{
-	float a = sample_padded_src(v_in.uv).a;
-	return float4(a, a, a, a);
-}
-
-float4 PSKawaseDown(VertData v_in) : TARGET
-{
-	float2 hp = texel_size * (0.5 + kawase_offset);
-	float4 sum = image.Sample(textureSampler, v_in.uv) * 4.0;
-	sum += image.Sample(textureSampler, v_in.uv - hp);
-	sum += image.Sample(textureSampler, v_in.uv + hp);
-	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x, -hp.y));
-	sum += image.Sample(textureSampler, v_in.uv - float2(hp.x, -hp.y));
-	return sum * 0.125;
-}
-
-float4 PSKawaseUp(VertData v_in) : TARGET
-{
-	float2 hp = texel_size * (0.5 + kawase_offset);
-	float4 sum = image.Sample(textureSampler, v_in.uv + float2(-hp.x * 2.0, 0.0));
-	sum += image.Sample(textureSampler, v_in.uv + float2(-hp.x, hp.y)) * 2.0;
-	sum += image.Sample(textureSampler, v_in.uv + float2(0.0, hp.y * 2.0));
-	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x, hp.y)) * 2.0;
-	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x * 2.0, 0.0));
-	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x, -hp.y)) * 2.0;
-	sum += image.Sample(textureSampler, v_in.uv + float2(0.0, -hp.y * 2.0));
-	sum += image.Sample(textureSampler, v_in.uv + float2(-hp.x, -hp.y)) * 2.0;
-	return sum / 12.0;
-}
-
 float4 PSComposite(VertData v_in) : TARGET
 {
 	float2 uv = v_in.uv;
@@ -135,7 +96,7 @@ float4 PSComposite(VertData v_in) : TARGET
 			gcol = lerp(glow_color_a, glow_color_b, t);
 		} else if (glow_mode == 2) {
 			float2 d = uv - float2(0.5, 0.5);
-			float ang = atan2(d.y, d.x) / 6.2831853;
+			float ang = (dot(d, d) > 1e-6) ? (atan2(d.y, d.x) / 6.2831853) : 0.0;
 			float3 rgb = hsv_to_rgb(frac(ang + anim_time), 0.92, 1.0);
 			gcol = float4(rgb, glow_color_a.a);
 		}
@@ -168,7 +129,6 @@ float4 PSComposite(VertData v_in) : TARGET
 			float base_a = max(blur_tint.a, 0.42);
 			float3 frost_unpm = (frost.a > 0.001) ? (frost.rgb / frost.a) : blur_tint.rgb;
 			float3 card_rgb = lerp(frost_unpm * saturate(frost.a * 1.4), blur_tint.rgb, base_a);
-			/* Subtle glass rim highlight */
 			float rim = 1.0 - smoothstep(0.0, 2.0, abs(dist + 0.5));
 			card_rgb += float3(1.0, 1.0, 1.0) * (0.18 * rim);
 			float c_a = card_mask * saturate(base_a + 0.25 + rim * 0.2);
@@ -182,35 +142,7 @@ float4 PSComposite(VertData v_in) : TARGET
 	return col;
 }
 
-technique PadSource {
-	pass {
-		vertex_shader = VSDefault(v_in);
-		pixel_shader  = PSPadSource(v_in);
-	}
-}
-
-technique PadAlpha {
-	pass {
-		vertex_shader = VSDefault(v_in);
-		pixel_shader  = PSPadAlpha(v_in);
-	}
-}
-
-technique KawaseDown {
-	pass {
-		vertex_shader = VSDefault(v_in);
-		pixel_shader  = PSKawaseDown(v_in);
-	}
-}
-
-technique KawaseUp {
-	pass {
-		vertex_shader = VSDefault(v_in);
-		pixel_shader  = PSKawaseUp(v_in);
-	}
-}
-
-technique Composite {
+technique Draw {
 	pass {
 		vertex_shader = VSDefault(v_in);
 		pixel_shader  = PSComposite(v_in);

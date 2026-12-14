@@ -1,0 +1,63 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+
+uniform float2 texel_size;
+uniform float kawase_offset;
+
+sampler_state textureSampler {
+	Filter    = Linear;
+	AddressU  = Clamp;
+	AddressV  = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData v_out;
+	v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	v_out.uv  = v_in.uv;
+	return v_out;
+}
+
+float4 PSKawaseDown(VertData v_in) : TARGET
+{
+	float2 hp = texel_size * (0.5 + kawase_offset);
+	float4 sum = image.Sample(textureSampler, v_in.uv) * 4.0;
+	sum += image.Sample(textureSampler, v_in.uv - hp);
+	sum += image.Sample(textureSampler, v_in.uv + hp);
+	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x, -hp.y));
+	sum += image.Sample(textureSampler, v_in.uv - float2(hp.x, -hp.y));
+	return sum * 0.125;
+}
+
+float4 PSKawaseUp(VertData v_in) : TARGET
+{
+	float2 hp = texel_size * (0.5 + kawase_offset);
+	float4 sum = image.Sample(textureSampler, v_in.uv + float2(-hp.x * 2.0, 0.0));
+	sum += image.Sample(textureSampler, v_in.uv + float2(-hp.x, hp.y)) * 2.0;
+	sum += image.Sample(textureSampler, v_in.uv + float2(0.0, hp.y * 2.0));
+	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x, hp.y)) * 2.0;
+	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x * 2.0, 0.0));
+	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x, -hp.y)) * 2.0;
+	sum += image.Sample(textureSampler, v_in.uv + float2(0.0, -hp.y * 2.0));
+	sum += image.Sample(textureSampler, v_in.uv + float2(-hp.x, -hp.y)) * 2.0;
+	return sum / 12.0;
+}
+
+technique KawaseDown {
+	pass {
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSKawaseDown(v_in);
+	}
+}
+
+technique KawaseUp {
+	pass {
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSKawaseUp(v_in);
+	}
+}
