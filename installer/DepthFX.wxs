@@ -2,7 +2,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
 
-  <Package Name="DepthFX for OBS Studio 33"
+  <Package Name="XD DepthFX for OBS Studio 33"
            Manufacturer="bkonai00"
            Version="$(var.AppVersion)"
            UpgradeCode="4A7F2C90-81E3-4D62-9B1C-7E50D2A8C341"
@@ -17,7 +17,7 @@
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="ObsStudioDir" Name="obs-studio">
         <Directory Id="ObsPluginsDir" Name="plugins">
-          <Directory Id="INSTALLFOLDER" Name="depthfx" />
+          <Directory Id="INSTALLFOLDER" Name="xd-depthfx" />
         </Directory>
       </Directory>
     </StandardDirectory>
@@ -26,7 +26,7 @@
       <Files Include="$(var.PluginDir)\**" />
     </ComponentGroup>
 
-    <Feature Id="MainFeature" Title="DepthFX OBS Studio 33 Plugin" Level="1">
+    <Feature Id="MainFeature" Title="XD DepthFX OBS Studio 33 Plugin" Level="1">
       <ComponentGroupRef Id="PluginFiles" />
     </Feature>
   </Package>

@@ -3,8 +3,8 @@
     <OutputType>Package</OutputType>
     <InstallerPlatform>x64</InstallerPlatform>
     <AppVersion Condition="'$(AppVersion)' == ''">1.0.0</AppVersion>
-    <PluginDir Condition="'$(PluginDir)' == ''">..\release\RelWithDebInfo\depthfx</PluginDir>
-    <OutputName>depthfx-$(AppVersion)-windows-x64</OutputName>
+    <PluginDir Condition="'$(PluginDir)' == ''">..\release\RelWithDebInfo\xd-depthfx</PluginDir>
+    <OutputName>xd-depthfx-$(AppVersion)-windows-x64</OutputName>
     <DefineConstants>AppVersion=$(AppVersion);PluginDir=$(PluginDir)</DefineConstants>
   </PropertyGroup>
   <ItemGroup>

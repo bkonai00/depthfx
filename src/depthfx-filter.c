@@ -139,7 +139,7 @@ struct depthfx_filter {
 static const char *depthfx_get_name(void *unused)
 {
 	UNUSED_PARAMETER(unused);
-	return obs_module_text("DepthFX");
+	return obs_module_text("XDDepthFX");
 }
 
 static void destroy_texrenders(struct depthfx_filter *filter)
@@ -809,7 +809,7 @@ static enum gs_color_space depthfx_get_color_space(void *data, size_t count,
 }
 
 struct obs_source_info depthfx_filter_info = {
-	.id = "depthfx_filter",
+	.id = "xd_depthfx_filter",
 	.type = OBS_SOURCE_TYPE_FILTER,
 	.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_SRGB,
 	.get_name = depthfx_get_name,

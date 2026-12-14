@@ -1,4 +1,4 @@
-# DepthFX
+# XD DepthFX
 
 GPU-accelerated **Blur, Frosted Glass Card, 3D Drop Shadow, and Neon Outer Glow** video filter plugin for **OBS Studio 33+**.
 
@@ -27,5 +27,5 @@ Engineered to pair seamlessly with **ShapeShift** (or any Chroma Key, PNG overla
 ## Best Setup With ShapeShift
 
 1. Add **ShapeShift** first to your Webcam / Video Capture source (`Filters -> Effect Filters -> + -> ShapeShift`) to mask it into a Circle, Squircle, Diagonal Cut, or Shield.
-2. Add **DepthFX** right **below** ShapeShift in **Effect Filters** (`+ -> DepthFX (Blur, Glow & Drop Shadow)`).
+2. Add **XD DepthFX** right **below** ShapeShift in **Effect Filters** (`+ -> XD DepthFX (Blur, Glow & Drop Shadow)`).
 3. Your soft 3D shadow and neon outer glow automatically hug the exact masked silhouette!

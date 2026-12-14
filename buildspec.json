@@ -33,11 +33,11 @@
     },
     "platformConfig": {
         "macos": {
-            "bundleId": "com.bkonai00.depthfx"
+            "bundleId": "com.bkonai00.xd-depthfx"
         }
     },
-    "name": "depthfx",
-    "displayName": "DepthFX",
+    "name": "xd-depthfx",
+    "displayName": "XD DepthFX",
     "version": "1.0.0",
     "author": "bkonai00",
     "website": "https://xdproject.xdfun.in",
