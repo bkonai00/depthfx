@@ -1,0 +1,18 @@
+{
+    "display_name": "DepthFX",
+    "id": "4a7f2c90-81e3-4d62-9b1c-7e50d2a8c341",
+    "version": "1.0.0",
+    "authors": [
+        "bkonai00"
+    ],
+    "name": "depthfx",
+    "description": "DepthFX adds GPU-accelerated blur, soft drop shadow, frosted glass card, and animated neon outer glow to any OBS Studio 33 source.",
+    "long_description": "DepthFX is a hardware-accelerated OBS Studio 33 video filter plugin featuring Dual-Kawase GPU blur, frosted glass card framing, customizable 3D drop shadows, and solid, dual-gradient, or animated RGB neon outer glow that automatically follows alpha masks from ShapeShift or Chroma Key.",
+    "urls": {
+        "repository": "https://github.com/bkonai00/depthfx",
+        "website": "https://xdproject.xdfun.in",
+        "support": "https://github.com/bkonai00/depthfx/issues"
+    },
+    "has_banner": false,
+    "has_icon": false
+}

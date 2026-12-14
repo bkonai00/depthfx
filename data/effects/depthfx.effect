@@ -1,0 +1,218 @@
+uniform float4x4 ViewProj;
+
+uniform texture2d image;
+uniform texture2d blur_tex;
+uniform texture2d shadow_tex;
+uniform texture2d glow_tex;
+
+uniform float2 texel_size;
+uniform float kawase_offset;
+
+uniform float2 out_size;
+uniform float2 src_size;
+uniform float2 pad_px;
+
+uniform int blur_mode;
+uniform float4 blur_tint;
+uniform float card_radius;
+uniform float card_padding;
+
+uniform float shadow_enabled;
+uniform float2 shadow_offset_uv;
+uniform float shadow_spread;
+uniform float shadow_opacity;
+uniform float4 shadow_color;
+
+uniform float glow_enabled;
+uniform int glow_mode;
+uniform float glow_intensity;
+uniform float4 glow_color_a;
+uniform float4 glow_color_b;
+uniform float anim_time;
+
+uniform float fg_opacity;
+
+sampler_state textureSampler {
+	Filter    = Linear;
+	AddressU  = Clamp;
+	AddressV  = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData v_out;
+	v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	v_out.uv  = v_in.uv;
+	return v_out;
+}
+
+float4 sample_padded_src(float2 uv)
+{
+	float2 px = uv * out_size;
+	float2 src_uv = (px - pad_px) / src_size;
+	if (src_uv.x < 0.0 || src_uv.x > 1.0 || src_uv.y < 0.0 || src_uv.y > 1.0)
+		return float4(0.0, 0.0, 0.0, 0.0);
+	return image.Sample(textureSampler, src_uv);
+}
+
+float sd_rounded_box(float2 p, float2 b, float r)
+{
+	float2 q = abs(p) - b + r;
+	return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+float3 hsv_to_rgb(float h, float s, float v)
+{
+	float4 K = float4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+	float3 p = abs(frac(h + K.xyz) * 6.0 - K.www);
+	return v * lerp(K.xxx, clamp(p - K.xxx, 0.0, 1.0), s);
+}
+
+float4 PSPadSource(VertData v_in) : TARGET
+{
+	return sample_padded_src(v_in.uv);
+}
+
+float4 PSPadAlpha(VertData v_in) : TARGET
+{
+	float a = sample_padded_src(v_in.uv).a;
+	return float4(a, a, a, a);
+}
+
+float4 PSKawaseDown(VertData v_in) : TARGET
+{
+	float2 hp = texel_size * (0.5 + kawase_offset);
+	float4 sum = image.Sample(textureSampler, v_in.uv) * 4.0;
+	sum += image.Sample(textureSampler, v_in.uv - hp);
+	sum += image.Sample(textureSampler, v_in.uv + hp);
+	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x, -hp.y));
+	sum += image.Sample(textureSampler, v_in.uv - float2(hp.x, -hp.y));
+	return sum * 0.125;
+}
+
+float4 PSKawaseUp(VertData v_in) : TARGET
+{
+	float2 hp = texel_size * (0.5 + kawase_offset);
+	float4 sum = image.Sample(textureSampler, v_in.uv + float2(-hp.x * 2.0, 0.0));
+	sum += image.Sample(textureSampler, v_in.uv + float2(-hp.x, hp.y)) * 2.0;
+	sum += image.Sample(textureSampler, v_in.uv + float2(0.0, hp.y * 2.0));
+	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x, hp.y)) * 2.0;
+	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x * 2.0, 0.0));
+	sum += image.Sample(textureSampler, v_in.uv + float2(hp.x, -hp.y)) * 2.0;
+	sum += image.Sample(textureSampler, v_in.uv + float2(0.0, -hp.y * 2.0));
+	sum += image.Sample(textureSampler, v_in.uv + float2(-hp.x, -hp.y)) * 2.0;
+	return sum / 12.0;
+}
+
+float4 PSComposite(VertData v_in) : TARGET
+{
+	float2 uv = v_in.uv;
+	float4 col = float4(0.0, 0.0, 0.0, 0.0);
+
+	/* 1. 3D Drop Shadow */
+	if (shadow_enabled > 0.5 && shadow_opacity > 0.001) {
+		float2 suv = uv - shadow_offset_uv;
+		float raw_a = shadow_tex.Sample(textureSampler, suv).a;
+		float denom = max(1.0 - shadow_spread, 0.08);
+		float s_a = saturate(raw_a / denom) * shadow_opacity * shadow_color.a;
+		float4 shadow_pm = float4(shadow_color.rgb * s_a, s_a);
+		col = shadow_pm;
+	}
+
+	/* 2. Neon Outer Glow */
+	if (glow_enabled > 0.5 && glow_intensity > 0.001) {
+		float g_raw = glow_tex.Sample(textureSampler, uv).a;
+		float g_a = saturate(g_raw * glow_intensity);
+		float4 gcol = glow_color_a;
+
+		if (glow_mode == 1) {
+			float t = saturate(uv.x * 0.65 + uv.y * 0.35);
+			gcol = lerp(glow_color_a, glow_color_b, t);
+		} else if (glow_mode == 2) {
+			float2 d = uv - float2(0.5, 0.5);
+			float ang = atan2(d.y, d.x) / 6.2831853;
+			float3 rgb = hsv_to_rgb(frac(ang + anim_time), 0.92, 1.0);
+			gcol = float4(rgb, glow_color_a.a);
+		}
+
+		float out_a = g_a * gcol.a;
+		float4 glow_pm = float4(gcol.rgb * out_a, out_a);
+		col = glow_pm + col * (1.0 - glow_pm.a);
+	}
+
+	/* 3. Blur / Frosted Glass Card + Foreground */
+	float4 fg = sample_padded_src(uv);
+
+	if (blur_mode == 1) {
+		float4 blurred = blur_tex.Sample(textureSampler, uv);
+		float tint_a = blur_tint.a * blurred.a;
+		blurred.rgb = lerp(blurred.rgb, blur_tint.rgb * blurred.a, blur_tint.a);
+		blurred.a = max(blurred.a, tint_a);
+		fg = blurred;
+	} else if (blur_mode == 2) {
+		float2 px = uv * out_size;
+		float2 card_center = pad_px + src_size * 0.5;
+		float2 half_ext = src_size * 0.5 + float2(card_padding, card_padding);
+		float max_r = max(min(half_ext.x, half_ext.y) - 1.0, 0.0);
+		float r = clamp(card_radius, 0.0, max_r);
+		float dist = sd_rounded_box(px - card_center, half_ext, r);
+		float card_mask = 1.0 - smoothstep(-0.75, 0.75, dist);
+
+		if (card_mask > 0.001) {
+			float4 frost = blur_tex.Sample(textureSampler, uv);
+			float base_a = max(blur_tint.a, 0.42);
+			float3 frost_unpm = (frost.a > 0.001) ? (frost.rgb / frost.a) : blur_tint.rgb;
+			float3 card_rgb = lerp(frost_unpm * saturate(frost.a * 1.4), blur_tint.rgb, base_a);
+			/* Subtle glass rim highlight */
+			float rim = 1.0 - smoothstep(0.0, 2.0, abs(dist + 0.5));
+			card_rgb += float3(1.0, 1.0, 1.0) * (0.18 * rim);
+			float c_a = card_mask * saturate(base_a + 0.25 + rim * 0.2);
+			float4 card_pm = float4(card_rgb * c_a, c_a);
+			col = card_pm + col * (1.0 - card_pm.a);
+		}
+	}
+
+	fg *= fg_opacity;
+	col = fg + col * (1.0 - fg.a);
+	return col;
+}
+
+technique PadSource {
+	pass {
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSPadSource(v_in);
+	}
+}
+
+technique PadAlpha {
+	pass {
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSPadAlpha(v_in);
+	}
+}
+
+technique KawaseDown {
+	pass {
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSKawaseDown(v_in);
+	}
+}
+
+technique KawaseUp {
+	pass {
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSKawaseUp(v_in);
+	}
+}
+
+technique Composite {
+	pass {
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSComposite(v_in);
+	}
+}

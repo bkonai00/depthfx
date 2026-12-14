@@ -1,0 +1,96 @@
+autoload -Uz log_error log_status log_info log_group mkcd
+
+if (( ! ${+project_root} )) {
+  log_error "'project_root' not set. Please set before running ${0}."
+  return 2
+}
+
+if (( ! ${+target} )) {
+  log_error "'target' not set. Please set before running ${0}."
+  return 2
+}
+
+pushd ${project_root}
+
+typeset -g QT_VERSION
+
+local -a apt_args=(
+  ${CI:+-y}
+  --no-install-recommends
+)
+if (( _loglevel == 0 )) apt_args+=(--quiet)
+
+if (( ! (${skips[(Ie)all]} + ${skips[(Ie)deps]}) )) {
+  log_group 'Installing obs-studio build dependencies...'
+
+  local suffix
+  if [[ ${CPUTYPE} != "${target##*-}" ]] {
+    local -A arch_mappings=(
+      aarch64 arm64
+      x86_64 amd64
+    )
+
+    suffix=":${arch_mappings[${target##*-}]}"
+
+    sudo apt-get install ${apt_args} gcc-${${target##*-}//_/-}-linux-gnu g++-${${target##*-}//_/-}-linux-gnu
+  }
+
+  sudo add-apt-repository --yes ppa:obsproject/obs-studio
+  sudo apt update
+
+  sudo apt-get install ${apt_args} \
+    build-essential \
+    curl \
+    extra-cmake-modules \
+    libavcodec-dev \
+    libavformat-dev \
+    libavutil-dev \
+    libdrm-dev \
+    libegl-dev \
+    libgl-dev \
+    libgles2-mesa-dev \
+    libglib2.0-dev \
+    libjansson-dev \
+    libsimde-dev \
+    libswresample-dev \
+    libswscale-dev \
+    libx11-dev \
+    libx11-xcb-dev \
+    libxcb-xinput-dev \
+    libxcb1-dev \
+    obs-studio \
+    uthash-dev \
+    uuid-dev \
+    zlib1g-dev
+
+  if [[ ! -f /usr/lib/x86_64-linux-gnu/cmake/libobs/libobsConfig.cmake && ! -f /usr/lib/cmake/libobs/libobsConfig.cmake && ! -d ${project_root}/.deps/include/obs ]] {
+    log_info 'System libobs CMake config not found; building OBS 33.0.3 libobs Development headers...'
+    local obs_ver obs_hash
+    read -r obs_ver obs_hash <<< "$(jq -r '.dependencies["obs-studio"] | "\(.version) \(.hashes.macos)"' ${project_root}/buildspec.json)"
+    mkdir -p ${project_root}/.deps
+    local obs_tar="${project_root}/.deps/obs-studio-${obs_ver}.tar.gz"
+    if [[ ! -f ${obs_tar} ]] {
+      curl -fsSL -o "${obs_tar}" "https://github.com/obsproject/obs-studio/archive/refs/tags/${obs_ver}.tar.gz"
+    }
+    print "${obs_hash}  ${obs_tar}" | sha256sum -c -
+    if [[ ! -d ${project_root}/.deps/obs-studio-${obs_ver} ]] {
+      tar -xzf "${obs_tar}" -C "${project_root}/.deps"
+    }
+    cmake -S "${project_root}/.deps/obs-studio-${obs_ver}" \
+      -B "${project_root}/.deps/obs-studio-${obs_ver}/build_${target##*-}" \
+      -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DOBS_CMAKE_VERSION:STRING=3.0.0 \
+      -DOBS_VERSION_OVERRIDE:STRING="${obs_ver}" \
+      -DENABLE_CORE_MODULES=OFF \
+      -DENABLE_FRONTEND=OFF \
+      -DENABLE_SCRIPTING=OFF \
+      -DENABLE_HEVC=OFF \
+      -DENABLE_PULSEAUDIO=OFF \
+      -DENABLE_WAYLAND=OFF
+    cmake --build "${project_root}/.deps/obs-studio-${obs_ver}/build_${target##*-}" --target obs-frontend-api --parallel
+    cmake --install "${project_root}/.deps/obs-studio-${obs_ver}/build_${target##*-}" --component Development --prefix "${project_root}/.deps"
+  }
+
+  log_group
+}
